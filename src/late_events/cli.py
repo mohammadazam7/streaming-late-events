@@ -1,0 +1,77 @@
+"""late-events: how much an allowed lateness keeps, and what it costs in delay."""
+
+from __future__ import annotations
+
+import argparse
+import statistics
+from collections import Counter
+from collections.abc import Sequence
+
+from late_events.simulate import clicks
+from late_events.windows import Event, run
+
+
+def tradeoff(
+    events: Sequence[Event], size: float, lateness: Sequence[float]
+) -> list[tuple[float, float, float, float, float]]:
+    """For each allowed lateness: share of events dropped as late, share of windows whose
+    count is wrong, and the median and 95th percentile of how long after a window's end
+    its result came out."""
+    truth: Counter[tuple[str, float]] = Counter()
+    for e in events:
+        truth[(e.key, (e.event_time // size) * size)] += 1
+    rows = []
+    for allowed in lateness:
+        results, late = run(events, size, allowed)
+        got = {(r.key, r.start): r.count for r in results}
+        wrong = sum(got.get(k, 0) != v for k, v in truth.items())
+        waits = sorted(r.emitted_at - r.end for r in results if r.emitted_at >= r.end)
+        p95 = waits[int(0.95 * (len(waits) - 1))] if waits else 0.0
+        rows.append(
+            (
+                allowed,
+                len(late) / len(events) if events else 0.0,
+                wrong / len(truth) if truth else 0.0,
+                statistics.median(waits) if waits else 0.0,
+                p95,
+            )
+        )
+    return rows
+
+
+def format_tradeoff(rows: Sequence[tuple[float, ...]], size: float) -> str:
+    lines = [
+        f"{size:g} s windows",
+        f"{'allowed lateness':>17}{'events dropped':>16}{'windows wrong':>15}"
+        f"{'median wait':>13}{'p95 wait':>10}",
+    ]
+    for allowed, dropped, wrong, median, p95 in rows:
+        lines.append(
+            f"{allowed:>15g} s{dropped:>16.2%}{wrong:>15.1%}{median:>11.1f} s{p95:>8.1f} s"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="late-events", description=__doc__)
+    parser.add_argument("--events", type=int, default=50_000)
+    parser.add_argument("--window", type=float, default=60.0, help="window size in seconds")
+    parser.add_argument(
+        "--lateness",
+        type=float,
+        nargs="+",
+        default=[0, 2, 10, 60, 300],
+        help="allowed lateness values to compare, in seconds",
+    )
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args(argv)
+    if args.events < 1 or args.window <= 0 or min(args.lateness) < 0:
+        print("late-events: need at least one event, a positive window and lateness >= 0")
+        return 2
+    events = clicks(args.events, seed=args.seed)
+    print(format_tradeoff(tradeoff(events, args.window, args.lateness), args.window))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
