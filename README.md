@@ -71,7 +71,14 @@ event for it into a correction (the window's new count) instead of dropping it.
 A 300-second horizon loses as little as a 300-second allowed lateness (0.31%), but the
 first results still come out 2.3 seconds after each window, not 300. The price is
 1,877 corrections, one for every 27 events, so whatever reads the results has to
-accept updates. The exactly-once sink does not write corrections yet.
+accept updates.
+
+The exactly-once sink writes them too. `Pipeline(..., correction_horizon=300)` stores
+each correction as a numbered revision of its window, in the same transaction as the
+results and the source offset, and keeps the windows still open to correction in its
+checkpoint. `final_counts()` reads every window at its latest revision. The tests crash
+it at three points and check that the restarted run ends with the same final counts,
+and that with a long enough horizon the final counts add up to every event.
 
 ## Run it
 
@@ -87,5 +94,5 @@ pytest
   should be measured from a real source before choosing a lateness.
 - One process and an in-memory log stand in for a broker. The checkpoint idea is the
   one Kafka transactions and Flink use, but this is not a Kafka client yet.
-- Corrections are kept in memory for the horizon and are not yet written by the
-  exactly-once sink, so a crash loses the ones not yet read.
+- Corrections are rows to apply, not retractions a downstream sum can subtract; a
+  reader has to take each window's latest revision.
