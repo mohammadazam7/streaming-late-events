@@ -54,6 +54,25 @@ made up to give a fast bulk and a long tail; they are not measured from a real s
 
 Measured on one CPU of a Linux x86_64 machine, Python 3.12; the run takes under a second.
 
+## Fixing results later instead of waiting
+
+Waiting is not the only answer. With a correction horizon the job emits each window
+after a short allowed lateness, keeps its count for the horizon, and turns a late
+event for it into a correction (the window's new count) instead of dropping it.
+`late-events --lateness 2 --correct 0 60 300 900`, same 50,000 clicks:
+
+| Correction horizon | Events dropped | Corrections emitted | Median wait for the first result |
+|---|---|---|---|
+| 0 s | 4.06% | 0 | 2.3 s |
+| 60 s | 2.25% | 904 | 2.3 s |
+| 300 s | 0.31% | 1,877 | 2.3 s |
+| 900 s | 0.00% | 2,028 | 2.3 s |
+
+A 300-second horizon loses as little as a 300-second allowed lateness (0.31%), but the
+first results still come out 2.3 seconds after each window, not 300. The price is
+1,877 corrections, one for every 27 events, so whatever reads the results has to
+accept updates. The exactly-once sink does not write corrections yet.
+
 ## Run it
 
 ```bash
@@ -68,5 +87,5 @@ pytest
   should be measured from a real source before choosing a lateness.
 - One process and an in-memory log stand in for a broker. The checkpoint idea is the
   one Kafka transactions and Flink use, but this is not a Kafka client yet.
-- Late events are dropped and counted, not used to correct emitted results; a
-  correction stream (retractions) is the next step.
+- Corrections are kept in memory for the horizon and are not yet written by the
+  exactly-once sink, so a crash loses the ones not yet read.

@@ -45,3 +45,32 @@ def test_bad_settings_are_refused() -> None:
         TumblingCounter(size=0)
     with pytest.raises(WindowError, match="negative"):
         TumblingCounter(size=1, allowed_lateness=-1)
+
+
+def test_a_late_event_inside_the_horizon_corrects_the_emitted_count() -> None:
+    counter = TumblingCounter(size=10, allowed_lateness=0, correction_horizon=20)
+    counter.add(ev("a", 1, 1))
+    emitted = counter.add(ev("a", 12, 12))
+    assert [(r.start, r.count) for r in emitted] == [(0, 1)]
+    counter.add(ev("a", 8, 15))  # window [0, 10) already emitted, watermark 12 < 30
+    assert counter.late == []
+    assert [(c.key, c.start, c.count, c.emitted_at) for c in counter.corrections] == [
+        ("a", 0, 2, 15)
+    ]
+    counter.add(ev("a", 31, 31))  # watermark 31 passes 10 + 20: the window is forgotten
+    counter.add(ev("a", 9, 32))
+    assert [e.event_time for e in counter.late] == [9]
+
+
+def test_corrections_and_late_events_together_account_for_every_event() -> None:
+    from late_events.simulate import clicks
+    from late_events.windows import Correction
+
+    events = clicks(3000, span=900, seed=5)
+    fixes: list[Correction] = []
+    results, late = run(
+        events, size=60, allowed_lateness=2, correction_horizon=300, corrections=fixes
+    )
+    assert sum(r.count for r in results) + len(fixes) + len(late) == len(events)
+    with pytest.raises(WindowError, match="horizon"):
+        TumblingCounter(size=1, correction_horizon=-1)
