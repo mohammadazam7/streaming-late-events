@@ -43,3 +43,28 @@ def test_a_finished_log_processed_again_adds_nothing(tmp_path: Path) -> None:
     again = Pipeline(tmp_path / "out.db", size=20, allowed_lateness=0)
     again.process(log)
     assert again.results() == before
+
+
+@pytest.mark.parametrize("crash_at", [5, 120, 1500])
+def test_corrections_survive_a_crash_exactly_once(tmp_path: Path, crash_at: int) -> None:
+    log = clicks(2000, span=600, seed=7)
+    clean = Pipeline(tmp_path / "clean.db", size=60, allowed_lateness=2, correction_horizon=300)
+    clean.process(log)
+    expected = clean.final_counts()
+
+    crashed = Pipeline(tmp_path / "crash.db", size=60, allowed_lateness=2, correction_horizon=300)
+    with pytest.raises(Crash):
+        crashed.process(log, crash_at=crash_at)
+    crashed.close()
+    restarted = Pipeline(tmp_path / "crash.db", size=60, allowed_lateness=2, correction_horizon=300)
+    restarted.process(log)
+    assert restarted.final_counts() == expected
+
+
+def test_final_counts_include_every_late_event_within_the_horizon(tmp_path: Path) -> None:
+    log = clicks(2000, span=600, seed=7)
+    pipeline = Pipeline(tmp_path / "out.db", size=60, allowed_lateness=2, correction_horizon=10_000)
+    pipeline.process(log)
+    assert sum(c for *_, c in pipeline.final_counts()) == len(log)
+    revisions = pipeline.connection.execute("select max(revision) from corrections").fetchone()[0]
+    assert revisions > 1
