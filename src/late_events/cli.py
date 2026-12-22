@@ -96,6 +96,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
+        "--stragglers",
+        type=float,
+        default=0.05,
+        metavar="SHARE",
+        help="share of events from clients that were offline (slow arrivals), 0 to 1",
+    )
+    parser.add_argument(
         "--correct",
         type=float,
         nargs="+",
@@ -106,7 +113,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.events < 1 or args.window <= 0 or min(args.lateness) < 0:
         print("late-events: need at least one event, a positive window and lateness >= 0")
         return 2
-    events = clicks(args.events, seed=args.seed)
+    if not 0 <= args.stragglers <= 1:
+        print("late-events: --stragglers is a share between 0 and 1")
+        return 2
+    events = clicks(args.events, seed=args.seed, straggler_share=args.stragglers)
     if args.correct:
         if min(args.correct) < 0:
             print("late-events: correction horizons cannot be negative")

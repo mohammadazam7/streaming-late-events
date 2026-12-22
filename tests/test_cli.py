@@ -42,3 +42,15 @@ def test_correction_horizons_trade_drops_for_corrections(
     assert main(["--events", "1000", "--lateness", "2", "--correct", "0", "60"]) == 0
     assert capsys.readouterr().out.startswith("allowed lateness 2 s")
     assert main(["--events", "10", "--correct", "-1"]) == 2
+
+
+def test_more_stragglers_drop_more_at_the_same_lateness(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    few = tradeoff(clicks(5000, seed=1, straggler_share=0.01), 60, [10])[0][1]
+    many = tradeoff(clicks(5000, seed=1, straggler_share=0.20), 60, [10])[0][1]
+    assert many > few
+    assert main(["--events", "2000", "--lateness", "10", "--stragglers", "0.2"]) == 0
+    assert capsys.readouterr().out.startswith("60 s windows")
+    assert main(["--events", "100", "--stragglers", "1.5"]) == 2
+    assert "--stragglers" in capsys.readouterr().out

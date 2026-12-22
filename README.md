@@ -78,6 +78,7 @@ accept updates. The exactly-once sink does not write corrections yet.
 ```bash
 pip install -e ".[dev]"
 late-events --events 50000 --window 60 --lateness 0 2 10 60 300
+late-events --lateness 2 10 60 --stragglers 0.2   # a fifth of clients were offline
 pytest
 ```
 
